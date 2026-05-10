@@ -154,15 +154,25 @@ class TransferServer {
       return;
     }
 
-    final directory = await linkAllDownloadsDirectory();
-    final file = await uniqueFileInDirectory(directory, state.offer.name);
-    final sink = file.openWrite();
+    IOSink? sink;
+    AndroidDownloadWriter? androidWriter;
+    File? file;
     var received = 0;
 
     try {
+      androidWriter = await createAndroidDownloadWriter(
+        id: offerId,
+        name: state.offer.name,
+      );
+      if (androidWriter == null) {
+        final directory = await linkAllDownloadsDirectory();
+        file = await uniqueFileInDirectory(directory, state.offer.name);
+        sink = file.openWrite();
+      }
       await for (final chunk in request) {
         received += chunk.length;
-        sink.add(chunk);
+        await androidWriter?.add(chunk);
+        sink?.add(chunk);
         _onRecord(
           _recordForState(
             state,
@@ -173,42 +183,46 @@ class TransferServer {
           ),
         );
       }
-      await sink.flush();
-      await sink.close();
-      final digest = await sha256OfStream(file.openRead());
-      if (state.offer.sha256.isNotEmpty && digest != state.offer.sha256) {
-        await file.delete();
-        state.status = TransferStatus.failed;
-        state.message = '校验失败';
-        _onRecord(
-          _recordForState(
-            state,
-            progress: 0,
-            status: TransferStatus.failed,
-            message: '校验失败，已删除不完整文件',
-          ),
-        );
-        request.response.statusCode = HttpStatus.badRequest;
-        await _writeJson(request.response, {'error': 'checksum_mismatch'});
-        return;
+      await sink?.flush();
+      await sink?.close();
+      final savedPath = androidWriter == null ? file!.path : await androidWriter.finish();
+      if (androidWriter == null) {
+        final digest = await sha256OfStream(file!.openRead());
+        if (state.offer.sha256.isNotEmpty && digest != state.offer.sha256) {
+          await file.delete();
+          state.status = TransferStatus.failed;
+          state.message = '校验失败';
+          _onRecord(
+            _recordForState(
+              state,
+              progress: 0,
+              status: TransferStatus.failed,
+              message: '校验失败，已删除不完整文件',
+            ),
+          );
+          request.response.statusCode = HttpStatus.badRequest;
+          await _writeJson(request.response, {'error': 'checksum_mismatch'});
+          return;
+        }
       }
 
       state.status = TransferStatus.success;
       state.message = '已保存';
-      state.savedPath = file.path;
+      state.savedPath = savedPath;
       _onRecord(
         _recordForState(
           state,
           progress: 1,
           status: TransferStatus.success,
-          message: '已保存到 ${file.path}',
-          savedPath: file.path,
+          message: '已保存到 $savedPath',
+          savedPath: savedPath,
         ),
       );
-      await _writeJson(request.response, {'ok': true, 'savedPath': file.path});
+      await _writeJson(request.response, {'ok': true, 'savedPath': savedPath});
     } catch (error) {
-      await sink.close();
-      if (await file.exists()) {
+      await sink?.close();
+      await androidWriter?.delete();
+      if (file != null && await file.exists()) {
         await file.delete();
       }
       state.status = TransferStatus.failed;

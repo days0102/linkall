@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linkall/src/file_utils.dart';
@@ -47,5 +48,15 @@ void main() {
       'b94d27b9934d3e08a52e52d7da7dabfac484'
       'efe37a5380ee9088f7ace2efcde9',
     );
+  });
+
+  test('downloads directory resolves to an existing writable directory', () async {
+    final directory = await linkAllDownloadsDirectory();
+    expect(await directory.exists(), isTrue);
+
+    final probe = File('${directory.path}/.linkall-write-test');
+    await probe.writeAsString('ok');
+    expect(await probe.readAsString(), 'ok');
+    await probe.delete();
   });
 }

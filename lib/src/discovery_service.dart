@@ -124,10 +124,35 @@ class DiscoveryService {
         .where((address) => address.type == InternetAddressType.IPv4)
         .where((address) => !address.isLoopback)
         .toList();
-    if (addresses.isNotEmpty) {
-      return addresses.first;
+
+    if (addresses.isEmpty) return entry.primaryAddress;
+    if (addresses.length == 1) return addresses.first;
+
+    // 获取当前设备的所有本地地址段
+    // 这是一个异步操作的简化逻辑，我们主要通过匹配前缀来缩小范围
+    bool isPrivate(String ip) {
+      return ip.startsWith('192.168.') ||
+          ip.startsWith('10.') ||
+          (ip.startsWith('172.') &&
+              int.parse(ip.split('.')[1]) >= 16 &&
+              int.parse(ip.split('.')[1]) <= 31);
     }
-    return entry.primaryAddress;
+
+    final privateAddrs = addresses.where((addr) => isPrivate(addr.address)).toList();
+    if (privateAddrs.isEmpty) return addresses.first;
+
+    // 针对用户反馈的特殊情况：如果同时存在 192.168 和 10.x
+    // 优先选择 192.168，因为这是最常见的 Wi-Fi 局域网段
+    try {
+      return privateAddrs.firstWhere((addr) => addr.address.startsWith('192.168.'));
+    } catch (_) {
+      // 如果没有 192.168，再尝试其他私有地址，但排除掉模拟器常见的 10.0.2.x 段
+      try {
+        return privateAddrs.firstWhere((addr) => !addr.address.startsWith('10.0.2.'));
+      } catch (_) {
+        return privateAddrs.first;
+      }
+    }
   }
 
   List<DeviceInfo> _sortedDevices() {

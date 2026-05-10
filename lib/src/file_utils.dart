@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 
 import 'models.dart';
+import 'platform_network.dart';
+
 
 Future<TransferPayload?> pickFilePayload() async {
   final result = await FilePicker.pickFiles(
@@ -95,15 +99,76 @@ Future<TransferPayload?> textPayload(String text) async {
 }
 
 Future<Directory> linkAllDownloadsDirectory() async {
-  final base = _downloadsBaseDirectory();
+  final base = await _downloadsBaseDirectory();
   final dir = Directory('${base.path}${Platform.pathSeparator}LinkAll');
   if (!await dir.exists()) {
-    await dir.create(recursive: true);
+    try {
+      await dir.create(recursive: true);
+    } on FileSystemException catch (error) {
+      throw FileSystemException(
+        '无法创建接收目录: ${dir.path}; base=${base.path}; os=${Platform.operatingSystem}; error=${error.message}',
+        dir.path,
+        error.osError,
+      );
+    }
   }
   return dir;
 }
 
-Directory _downloadsBaseDirectory() {
+Future<AndroidDownloadWriter?> createAndroidDownloadWriter({
+  required String id,
+  required String name,
+  String mimeType = 'application/octet-stream',
+}) async {
+  if (!Platform.isAndroid) {
+    return null;
+  }
+  final uri = await PlatformNetworkSupport.storageChannel.invokeMethod<String>(
+    'createDownload',
+    {'id': id, 'name': sanitizeFileName(name), 'mimeType': mimeType},
+  );
+  if (uri == null || uri.isEmpty) {
+    throw const FileSystemException('MediaStore 创建下载项失败');
+  }
+  return AndroidDownloadWriter._(id, uri);
+}
+
+class AndroidDownloadWriter {
+  AndroidDownloadWriter._(this.id, this.uri);
+
+  final String id;
+  final String uri;
+
+  Future<void> add(List<int> chunk) async {
+    await PlatformNetworkSupport.storageChannel.invokeMethod<void>(
+      'appendDownload',
+      {'id': id, 'bytes': Uint8List.fromList(chunk)},
+    );
+  }
+
+  Future<String> finish() async {
+    return await PlatformNetworkSupport.storageChannel.invokeMethod<String>(
+          'finishDownload',
+          {'id': id},
+        ) ??
+        uri;
+  }
+
+  Future<void> delete() async {
+    await PlatformNetworkSupport.storageChannel.invokeMethod<void>(
+      'deleteDownload',
+      {'id': id},
+    );
+  }
+}
+
+Future<Directory> downloadsBaseDirectoryForPlatform() => _downloadsBaseDirectory();
+
+Future<Directory> _downloadsBaseDirectory() async {
+  if (Platform.isAndroid) {
+    return Directory.systemTemp;
+  }
+
   if (Platform.isWindows) {
     final userProfile = Platform.environment['USERPROFILE'];
     if (userProfile != null && userProfile.isNotEmpty) {
