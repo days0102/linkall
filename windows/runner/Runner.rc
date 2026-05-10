@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.linkall" "\0"
-            VALUE "FileDescription", "linkall" "\0"
+            VALUE "FileDescription", "LinkAll" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "linkall" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.linkall. All rights reserved." "\0"
             VALUE "OriginalFilename", "linkall.exe" "\0"
-            VALUE "ProductName", "linkall" "\0"
+            VALUE "ProductName", "LinkAll" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
